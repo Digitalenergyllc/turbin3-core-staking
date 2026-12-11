@@ -10,10 +10,15 @@ declare_id!("7wNJRa8MTCwyAZi7jPwdHygQsa3fs3BaiwFK2HrHRjfn");
 #[program]
 pub mod core_staking {
     use super::*;
-
-    pub fn initialize(ctx: Context<Initialize>) -> Result<()> {
-        msg!("Greetings from: {:?}", ctx.program_id);
-        Ok(())
+pub fn create_collection(ctx: Context<CreateCollection>, name: String, uri: String) -> Result<()> {
+        ctx.accounts.create_collection(name, uri, &ctx.bumps)
+    }       
+pub fn mint_nft(ctx: Context<Mint>, name: String, uri: String) -> Result<()> {
+        ctx.accounts.mint_nft(name, uri, &ctx.bumps)
+    }       
+pub fn initialize_config(ctx: Context<InitConfig>, points_per_stake: u32, freeze_period: u8)
+    -> Result<()> {
+        ctx.accounts.init_config(points_per_stake, freeze_period, &ctx.bumps)
     }
 }
 
