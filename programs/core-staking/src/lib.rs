@@ -23,6 +23,9 @@ pub fn initialize_config(ctx: Context<InitConfig>, points_per_stake: u32, freeze
 pub fn stake(ctx: Context<Stake>) -> Result<()> {
         ctx.accounts.stake(&ctx.bumps)
     } 
+pub fn unstake(ctx: Context<Unstake>) -> Result<()> {
+        ctx.accounts.unstake(&ctx.bumps)
+    }
 }
 
 #[derive(Accounts)]
