@@ -4,6 +4,7 @@ pub mod init_config;
 pub mod stake;
 pub mod unstake;
 pub mod claim_rewards;
+pub mod burn_staked_nft;
 
 pub use create_collection::*;
 pub use mint_nft::*;
@@ -11,4 +12,5 @@ pub use init_config::*;
 pub use stake::*;
 pub use unstake::*;
 pub use claim_rewards::*;
+pub use burn_staked_nft::*;
 

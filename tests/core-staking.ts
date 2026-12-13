@@ -12,7 +12,9 @@ const TIME_TRAVEL_IN_DAYS = 8;
 
 describe("nft-staking-core", () => {
   // Configure the client to use the local cluster.
-  const provider = anchor.AnchorProvider.env();
+    const env = anchor.AnchorProvider.env();
+  const connection = new anchor.web3.Connection(env.connection.rpcEndpoint, { commitment: "confirmed", confirmTransactionInitialTimeout: 120_000 });
+  const provider = new anchor.AnchorProvider(connection, env.wallet, { commitment: "confirmed" });
   anchor.setProvider(provider);
 
   const program = anchor.workspace.coreStaking as Program<CoreStaking>;
@@ -191,5 +193,45 @@ describe("nft-staking-core", () => {
     console.log("User rewards balance", (await provider.connection.getTokenAccountBalance(userRewardsAta)).value.uiAmount);
   });
 
+  it("Re-stake the same NFT", async () => {
+    const tx = await program.methods.stake()
+    .accountsPartial({
+      user: provider.wallet.publicKey,
+      updateAuthority,
+      config,
+      nft: nftKeypair.publicKey,
+      collection: collectionKeypair.publicKey,
+      systemProgram: SystemProgram.programId,
+      mplCoreProgram: MPL_CORE_PROGRAM_ID,
+    })
+    .rpc();
+    console.log("\nYour transaction signature", tx);
+  });
 
+  it("Time travel 8 more days (for burn)", async () => {
+    await advanceTime({ absoluteTimestamp: Date.now() + 3 * TIME_TRAVEL_IN_DAYS * MILLISECONDS_PER_DAY });
+  });
+
+  it("Burn the staked NFT for a bonus", async () => {
+    const userRewardsAta = getAssociatedTokenAddressSync(rewardsMint, provider.wallet.publicKey, false, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID);
+    const tx = await program.methods.burnStakedNft()
+    .accountsPartial({
+      user: provider.wallet.publicKey,
+      updateAuthority,
+      config,
+      rewardsMint,
+      userRewardsAta,
+      nft: nftKeypair.publicKey,
+      collection: collectionKeypair.publicKey,
+      mplCoreProgram: MPL_CORE_PROGRAM_ID,
+      systemProgram: SystemProgram.programId,
+      tokenProgram: TOKEN_PROGRAM_ID,
+      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+    })
+    .rpc();
+    console.log("\nYour transaction signature", tx);
+    console.log("Rewards after burn", (await provider.connection.getTokenAccountBalance(userRewardsAta)).value.uiAmount);
+    const nftAccount = await provider.connection.getAccountInfo(nftKeypair.publicKey);
+    console.log("NFT account bytes after burn", nftAccount?.data.length ?? 0);
+  });
 });
