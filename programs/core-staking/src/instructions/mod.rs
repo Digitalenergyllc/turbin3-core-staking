@@ -1,8 +1,10 @@
 pub mod create_collection;
 pub mod mint_nft;
 pub mod init_config;
+pub mod stake;
 
 pub use create_collection::*;
 pub use mint_nft::*;
 pub use init_config::*;
+pub use stake::*;
 

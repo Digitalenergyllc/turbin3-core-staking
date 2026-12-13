@@ -20,6 +20,9 @@ pub fn initialize_config(ctx: Context<InitConfig>, points_per_stake: u32, freeze
     -> Result<()> {
         ctx.accounts.init_config(points_per_stake, freeze_period, &ctx.bumps)
     }
+pub fn stake(ctx: Context<Stake>) -> Result<()> {
+        ctx.accounts.stake(&ctx.bumps)
+    } 
 }
 
 #[derive(Accounts)]
