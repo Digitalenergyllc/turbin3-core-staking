@@ -1,0 +1,130 @@
+use anchor_lang::prelude::*;
+use anchor_spl::{
+    associated_token::AssociatedToken,
+    token_interface::{mint_to_checked, Mint, MintToChecked, TokenAccount, TokenInterface},
+};
+use mpl_core::{
+    ID as MPL_CORE_ID,
+    accounts::{BaseAssetV1, BaseCollectionV1},
+    fetch_plugin,
+    instructions::UpdatePluginV1CpiBuilder,
+    types::{Attribute, Attributes, Plugin, PluginType, UpdateAuthority},
+};
+use crate::state::Config;
+use crate::errors::StakingError;
+
+const SECONDS_PER_DAY: i64 = 86_400;
+
+#[derive(Accounts)]
+pub struct ClaimRewards<'info> {
+    #[account(mut)]
+    pub user: Signer<'info>,
+    /// CHECK: PDA Update authority
+    #[account(seeds = [b"update_authority", collection.key().as_ref()], bump)]
+    pub update_authority: UncheckedAccount<'info>,
+    #[account(seeds = [b"config", collection.key().as_ref()], bump = config.config_bump)]
+    pub config: Account<'info, Config>,
+    #[account(mut, seeds = [b"rewards", config.key().as_ref()], bump = config.rewards_bump)]
+    pub rewards_mint: InterfaceAccount<'info, Mint>,
+    #[account(
+        init_if_needed,
+        payer = user,
+        associated_token::mint = rewards_mint,
+        associated_token::authority = user,
+    )]
+    pub user_rewards_ata: InterfaceAccount<'info, TokenAccount>,
+    /// CHECK: checked in the function and by the Core program
+    #[account(mut)]
+    pub nft: UncheckedAccount<'info>,
+    /// CHECK: checked in the function and by the Core program
+    #[account(mut)]
+    pub collection: UncheckedAccount<'info>,
+    /// CHECK: This is the ID of the Metaplex Core program
+    #[account(address = MPL_CORE_ID)]
+    pub mpl_core_program: UncheckedAccount<'info>,
+    pub system_program: Program<'info, System>,
+    pub token_program: Interface<'info, TokenInterface>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
+}
+
+impl<'info> ClaimRewards<'info> {
+    pub fn claim_rewards(&mut self, bumps: &ClaimRewardsBumps) -> Result<()> {
+               // 1. Safety checks (same three as stake)
+        let base_asset = BaseAssetV1::try_from(&self.nft.to_account_info())?;
+        require!(base_asset.owner == self.user.key(), StakingError::InvalidOwner);
+        require!(base_asset.update_authority == UpdateAuthority::Collection(self.collection.key()), StakingError::InvalidAuthority);
+        let base_collection = BaseCollectionV1::try_from(&self.collection.to_account_info())?;
+        require!(base_collection.update_authority == self.update_authority.key(), StakingError::InvalidAuthority);
+
+        // 2. Read the Attributes; no plugin means it was never staked
+        let (_, fetched, _) = fetch_plugin::<BaseAssetV1, Attributes>(&self.nft.to_account_info(), PluginType::Attributes)
+            .map_err(|_| StakingError::NotStaked)?;
+
+        // 3. Find staked + staked_at, and rebuild the list with them reset
+        let mut staked_at: Option<i64> = None;
+        let mut is_staked = false;
+        let mut attribute_list: Vec<Attribute> = Vec::new();
+        for attribute in fetched.attribute_list {
+            if attribute.key == "staked" {
+                is_staked = attribute.value == "true";
+            } else if attribute.key == "staked_at" {
+                staked_at = Some(attribute.value.parse::<i64>().map_err(|_| StakingError::InvalidTimestamp)?);
+            } else {
+                attribute_list.push(attribute); // keep other traits
+            }
+        }
+        require!(is_staked, StakingError::NotStaked);
+        attribute_list.push(Attribute { key: "staked".to_string(), value: "false".to_string() });
+        attribute_list.push(Attribute { key: "staked_at".to_string(), value: "0".to_string() });
+
+               // 4. Whole days since staked_at; must be at least one to claim
+        let start = staked_at.ok_or(StakingError::InvalidTimestamp)?;
+        let now = Clock::get()?.unix_timestamp;
+        let elapsed = now.checked_sub(start).ok_or(StakingError::InvalidTimestamp)?;
+        let days = elapsed / SECONDS_PER_DAY;
+        require!(days > 0, StakingError::NothingToClaim);
+
+        // Still staked; restart the clock by the days we're paying (leftover hours carry over)
+        let new_staked_at = start + days * SECONDS_PER_DAY;
+        attribute_list.push(Attribute { key: "staked".to_string(), value: "true".to_string() });
+        attribute_list.push(Attribute { key: "staked_at".to_string(), value: new_staked_at.to_string() });
+               // 5. Our PDA signs the next two Core calls
+        let collection_key = self.collection.key();
+        let signer_seeds = &[
+            b"update_authority",
+            collection_key.as_ref(),
+            &[bumps.update_authority],
+        ];
+
+        // 6. Save staked = false, staked_at = 0 back onto the NFT
+        UpdatePluginV1CpiBuilder::new(&self.mpl_core_program.to_account_info())
+            .asset(&self.nft.to_account_info())
+            .collection(Some(&self.collection.to_account_info()))
+            .payer(&self.user.to_account_info())
+            .authority(Some(&self.update_authority.to_account_info()))
+            .system_program(&self.system_program.to_account_info())
+            .plugin(Plugin::Attributes(Attributes { attribute_list }))
+            .invoke_signed(&[signer_seeds])?;
+
+    
+        // 8. Mint rewards: days x points_per_stake, with Config signing as mint authority
+        let amount = (days as u64)
+            .checked_mul(self.config.points_per_stake as u64)
+            .ok_or(StakingError::Overflow)?;
+        let config_seeds: &[&[&[u8]]] = &[&[b"config", collection_key.as_ref(), &[self.config.config_bump]]];
+        mint_to_checked(
+            CpiContext::new_with_signer(
+                self.token_program.to_account_info(),
+                MintToChecked {
+                    mint: self.rewards_mint.to_account_info(),
+                    to: self.user_rewards_ata.to_account_info(),
+                    authority: self.config.to_account_info(),
+                },
+                config_seeds,
+            ),
+            amount,
+            self.rewards_mint.decimals,
+        )?;
+        Ok(())
+    }
+}

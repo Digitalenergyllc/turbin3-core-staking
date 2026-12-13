@@ -140,7 +140,31 @@ describe("nft-staking-core", () => {
     await advanceTime({ absoluteTimestamp: currentTimestamp + TIME_TRAVEL_IN_DAYS * MILLISECONDS_PER_DAY });
     console.log("\nTime traveled in days", TIME_TRAVEL_IN_DAYS)
   });
+  it("Claim rewards without unstaking", async () => {
+    const userRewardsAta = getAssociatedTokenAddressSync(rewardsMint, provider.wallet.publicKey, false, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID);
+    const tx = await program.methods.claimRewards()
+    .accountsPartial({
+      user: provider.wallet.publicKey,
+      updateAuthority,
+      config,
+      rewardsMint,
+      userRewardsAta,
+      nft: nftKeypair.publicKey,
+      collection: collectionKeypair.publicKey,
+      mplCoreProgram: MPL_CORE_PROGRAM_ID,
+      systemProgram: SystemProgram.programId,
+      tokenProgram: TOKEN_PROGRAM_ID,
+      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+    })
+    .rpc();
+    console.log("\nYour transaction signature", tx);
+    console.log("Rewards after claim", (await provider.connection.getTokenAccountBalance(userRewardsAta)).value.uiAmount);
+  });
 
+  it("Time travel 8 more days", async () => {
+    await advanceTime({ absoluteTimestamp: Date.now() + 2 * TIME_TRAVEL_IN_DAYS * MILLISECONDS_PER_DAY });
+    console.log("\nTime traveled another", TIME_TRAVEL_IN_DAYS, "days");
+  });
   it("Unstake an NFT", async () => {
     // Get the user rewards ATA account
     const userRewardsAta = getAssociatedTokenAddressSync(rewardsMint, provider.wallet.publicKey, false, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID);
