@@ -108,6 +108,8 @@ describe("nft-staking-core", () => {
     })
     .rpc();
     console.log("\nYour transaction signature", tx);
+        const txInfo = await provider.connection.getTransaction(tx, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
+    console.log(txInfo?.meta?.logMessages?.find((l) => l.includes("total_staked")));
   });
 
   /**
@@ -184,6 +186,8 @@ describe("nft-staking-core", () => {
     })
     .rpc();
     console.log("\nYour transaction signature", tx);
+        const txInfo = await provider.connection.getTransaction(tx, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
+    console.log(txInfo?.meta?.logMessages?.find((l) => l.includes("total_staked")));
     console.log("User rewards balance", (await provider.connection.getTokenAccountBalance(userRewardsAta)).value.uiAmount);
   });
 

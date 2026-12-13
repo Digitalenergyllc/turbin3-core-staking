@@ -4,6 +4,7 @@ mod state;
 mod instructions;
 mod errors;
 use instructions::*;
+mod utils;
 
 declare_id!("7wNJRa8MTCwyAZi7jPwdHygQsa3fs3BaiwFK2HrHRjfn");
 

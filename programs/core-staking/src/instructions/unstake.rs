@@ -12,6 +12,7 @@ use mpl_core::{
 };
 use crate::state::Config;
 use crate::errors::StakingError;
+use crate::utils::adjust_total_staked;
 
 const SECONDS_PER_DAY: i64 = 86_400;
 
@@ -128,6 +129,16 @@ impl<'info> Unstake<'info> {
             ),
             amount,
             self.rewards_mint.decimals,
+        )?;
+                // 6. Collection stats: one fewer NFT staked
+        adjust_total_staked(
+            &self.collection.to_account_info(),
+            &self.update_authority.to_account_info(),
+            &self.user.to_account_info(),
+            &self.system_program.to_account_info(),
+            &self.mpl_core_program.to_account_info(),
+            signer_seeds,
+            -1,
         )?;
         Ok(())
     }

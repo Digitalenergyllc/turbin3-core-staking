@@ -8,6 +8,7 @@ use mpl_core::{
 };
 use crate::state::Config;
 use crate::errors::StakingError;
+use crate::utils::adjust_total_staked;
 
 #[derive(Accounts)]
 pub struct Stake<'info> {
@@ -123,6 +124,16 @@ impl<'info> Stake<'info> {
                     .invoke_signed(&[signer_seeds])?;
             }
         }
+                // 6. Collection stats: one more NFT staked
+        adjust_total_staked(
+            &self.collection.to_account_info(),
+            &self.update_authority.to_account_info(),
+            &self.user.to_account_info(),
+            &self.system_program.to_account_info(),
+            &self.mpl_core_program.to_account_info(),
+            signer_seeds,
+            1,
+        )?;
         Ok(())
     }
 }
